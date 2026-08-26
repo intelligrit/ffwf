@@ -105,14 +105,18 @@ Grant these permissions when prompted, then restart the app.
 3. **Search** - Type to fuzzy filter windows, tabs, Slack targets, and Messages chats
 4. **Navigate** - Use ↑/↓ arrow keys to select
 5. **Switch** - Press Enter to activate the selected window
-6. **Cancel** - Press Escape to hide without switching
+6. **Bring All Matching to Front** - Press **⌥ + Enter** (Option+Enter) or **⌘ + Enter** (Command+Enter), or click the **Bring All to Front** button to bring all matching windows and targets to the foreground at once
+7. **Cancel** - Press Escape to hide without switching
 
-### Customizing the Hotkey
+### Settings & Customization
 
-1. Right-click the menu bar icon
-2. Select "Settings..."
-3. Click the hotkey field and press your desired key combination
-4. Changes apply immediately
+1. Right-click the menu bar icon (or press ⌘, from the menu)
+2. Select **Settings...**
+3. Configure your preferences:
+   - **Global Hotkey**: Click the shortcut field and press your desired key combination
+   - **Search Sources**: Toggle Slack workspaces/channels/DMs, Messages conversations, Google Chrome tabs, and Terminal tabs on or off according to your preference
+   - **Startup**: Toggle Launch at Login
+4. Changes apply immediately!
 
 ### Search Tips
 

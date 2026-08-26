@@ -5,13 +5,52 @@ struct ContentView: View {
 
     @ObservedObject private var windowManager = WindowManager.shared
     @ObservedObject private var searchHistory = SearchHistory.shared
+    @ObservedObject private var searchSettings = SearchSettings.shared
     @State private var searchQuery = ""
     @State private var selectedIndex = 0
     @State private var previousResultCount = 0
     @State private var refreshTimer: Timer?
     @State private var resultLimit = 10
     @State private var historyNavigationIndex: Int? = nil
+    @State private var isBringAllFocused = false
     @FocusState private var isSearchFocused: Bool
+
+    private var searchPrompt: String {
+        var sources: [String] = []
+        if searchSettings.includeChromeTabs || searchSettings.includeTerminalTabs {
+            sources.append("tabs")
+        }
+        if searchSettings.includeSlack {
+            sources.append("Slack")
+        }
+        if searchSettings.includeMessages {
+            sources.append("Messages")
+        }
+        if sources.isEmpty {
+            return "Search windows..."
+        } else if sources.count == 1 {
+            return "Search windows and \(sources[0])..."
+        } else if sources.count == 2 {
+            return "Search windows, \(sources[0]), and \(sources[1])..."
+        } else {
+            return "Search windows, \(sources.dropLast().joined(separator: ", ")), and \(sources.last!)..."
+        }
+    }
+
+    private var searchAccessibilityHint: String {
+        var parts = ["windows"]
+        if searchSettings.includeChromeTabs || searchSettings.includeTerminalTabs {
+            parts.append("tabs")
+        }
+        if searchSettings.includeSlack {
+            parts.append("Slack workspaces, channels, direct messages")
+        }
+        if searchSettings.includeMessages {
+            parts.append("Messages chats")
+        }
+        parts.append("and application names")
+        return "Type to filter \(parts.joined(separator: ", "))"
+    }
 
     private var allFilteredItems: [ScoredWindow] {
         FuzzyMatcher.filterWindows(windowManager.windows, query: searchQuery)
@@ -37,7 +76,8 @@ struct ContentView: View {
     }
 
     private var selectedAnnouncementToken: String {
-        guard historyNavigationIndex == nil,
+        guard !isBringAllFocused,
+              historyNavigationIndex == nil,
               !filteredItems.isEmpty,
               selectedIndex < filteredItems.count else {
             return ""
@@ -48,7 +88,7 @@ struct ContentView: View {
     }
 
     private func announceSelectedItem() {
-        guard !filteredItems.isEmpty, selectedIndex < filteredItems.count else { return }
+        guard !isBringAllFocused, !filteredItems.isEmpty, selectedIndex < filteredItems.count else { return }
 
         let item = filteredItems[selectedIndex].window
         let title = item.title.isEmpty ? item.ownerName : item.title
@@ -92,28 +132,73 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Search field
-            TextField("Search windows, tabs, Slack, and Messages...", text: $searchQuery)
-                .textFieldStyle(.plain)
-                .font(.system(size: 18))
-                .padding(12)
-                .background(Color(NSColor.controlBackgroundColor))
-                .focused($isSearchFocused)
-                .accessibilityLabel("Search for windows, tabs, Slack items, and Messages chats")
-                .accessibilityHint("Type to filter windows, tabs, Slack workspaces, channels, direct messages, Messages chats, and application names")
-                .accessibilityValue(searchQuery.isEmpty ? "Empty" : searchQuery)
-                .onSubmit {
-                    // If in history mode, select the highlighted history item
-                    if searchQuery.isEmpty, let index = historyNavigationIndex {
-                        let recentSearches = searchHistory.recentSearches()
-                        if index < recentSearches.count {
-                            searchQuery = recentSearches[index]
-                            historyNavigationIndex = nil
+            // Search field & actions
+            HStack(spacing: 8) {
+                TextField(searchPrompt, text: $searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 18))
+                    .padding(12)
+                    .focused($isSearchFocused)
+                    .accessibilityLabel(searchPrompt.replacingOccurrences(of: "...", with: ""))
+                    .accessibilityHint(searchAccessibilityHint)
+                    .accessibilityValue(searchQuery.isEmpty ? "Empty" : searchQuery)
+                    .onSubmit {
+                        if isBringAllFocused {
+                            bringAllWindowsToFront()
+                            return
                         }
-                    } else {
-                        selectWindow()
+                        let flags = NSEvent.modifierFlags
+                        if flags.contains(.option) || flags.contains(.command) || flags.contains(.shift) {
+                            bringAllWindowsToFront()
+                            return
+                        }
+                        // If in history mode, select the highlighted history item
+                        if searchQuery.isEmpty, let index = historyNavigationIndex {
+                            let recentSearches = searchHistory.recentSearches()
+                            if index < recentSearches.count {
+                                searchQuery = recentSearches[index]
+                                historyNavigationIndex = nil
+                            }
+                        } else {
+                            selectWindow()
+                        }
                     }
+
+                if !searchQuery.isEmpty && !filteredItems.isEmpty {
+                    Button(action: {
+                        bringAllWindowsToFront()
+                    }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.3.layers.3d.down.right")
+                                .font(.system(size: 11))
+                            Text("Bring All to Front")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(isBringAllFocused ? "↵" : "⌥↵")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(isBringAllFocused ? .white.opacity(0.9) : .secondary)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(isBringAllFocused ? Color.white.opacity(0.2) : Color.secondary.opacity(0.15))
+                                .cornerRadius(3)
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(isBringAllFocused ? Color.accentColor : Color.clear)
+                    .foregroundColor(isBringAllFocused ? .white : .primary)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(isBringAllFocused ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isBringAllFocused ? 2 : 1)
+                    )
+                    .cornerRadius(6)
+                    .help("Bring all matching windows to front (Tab to focus, ⌥↵, or ⌘↵)")
+                    .padding(.trailing, 10)
                 }
+            }
+            .background(Color(NSColor.controlBackgroundColor))
 
             Divider()
 
@@ -159,13 +244,14 @@ struct ContentView: View {
                             ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, scoredWindow in
                                 WindowRow(
                                     window: scoredWindow.window,
-                                    isSelected: index == selectedIndex,
+                                    isSelected: !isBringAllFocused && index == selectedIndex,
                                     index: index + 1,
                                     total: allFilteredItems.count
                                 )
                                 .id(index)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
+                                    isBringAllFocused = false
                                     selectedIndex = index
                                     selectWindow()
                                 }
@@ -214,6 +300,7 @@ struct ContentView: View {
                         selectedIndex = 0
                         resultLimit = 10 // Reset limit on new search
                         historyNavigationIndex = nil
+                        isBringAllFocused = false
                     }
                 }
             }
@@ -228,6 +315,7 @@ struct ContentView: View {
             selectedIndex = 0
             resultLimit = 10
             historyNavigationIndex = nil
+            isBringAllFocused = false
 
             // Start background refresh while window is visible
             refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
@@ -248,13 +336,39 @@ struct ContentView: View {
             refreshTimer = nil
         }
         .onKeyPress(.tab) {
-            // Autocomplete with tab
-            if let completion = searchHistory.autocomplete(for: searchQuery) {
-                searchQuery = completion
+            let flags = NSEvent.modifierFlags
+            if flags.contains(.shift) {
+                // Shift+Tab: move backward
+                if isBringAllFocused {
+                    isBringAllFocused = false
+                    isSearchFocused = true
+                    return .handled
+                } else if !searchQuery.isEmpty && !filteredItems.isEmpty {
+                    isBringAllFocused = true
+                    return .handled
+                }
+            } else {
+                // Tab: move forward to "Bring All to Front" before list
+                if !isBringAllFocused && !searchQuery.isEmpty && !filteredItems.isEmpty {
+                    isBringAllFocused = true
+                    return .handled
+                } else if isBringAllFocused {
+                    isBringAllFocused = false
+                    selectedIndex = 0
+                    return .handled
+                } else if let completion = searchHistory.autocomplete(for: searchQuery) {
+                    searchQuery = completion
+                    return .handled
+                }
             }
             return .handled
         }
         .onKeyPress(.upArrow) {
+            if isBringAllFocused {
+                isBringAllFocused = false
+                isSearchFocused = true
+                return .handled
+            }
             // Navigate history when search is empty
             if searchQuery.isEmpty && !searchHistory.recentSearches().isEmpty {
                 if let currentIndex = historyNavigationIndex {
@@ -270,11 +384,19 @@ struct ContentView: View {
                 // Navigate results
                 if selectedIndex > 0 {
                     selectedIndex -= 1
+                } else if selectedIndex == 0 && !searchQuery.isEmpty {
+                    isBringAllFocused = true
                 }
             }
             return .handled
         }
         .onKeyPress(.downArrow) {
+            // Down arrow goes directly into the list, bypassing the button
+            if isBringAllFocused {
+                isBringAllFocused = false
+                selectedIndex = 0
+                return .handled
+            }
             // Navigate history when search is empty
             if searchQuery.isEmpty && !searchHistory.recentSearches().isEmpty {
                 let recentSearches = searchHistory.recentSearches()
@@ -295,6 +417,25 @@ struct ContentView: View {
             }
             return .handled
         }
+        .onKeyPress(.return) {
+            if isBringAllFocused {
+                bringAllWindowsToFront()
+                return .handled
+            }
+            let flags = NSEvent.modifierFlags
+            if flags.contains(.option) || flags.contains(.command) || flags.contains(.shift) {
+                bringAllWindowsToFront()
+                return .handled
+            }
+            return .ignored
+        }
+        .onKeyPress(.space) {
+            if isBringAllFocused {
+                bringAllWindowsToFront()
+                return .handled
+            }
+            return .ignored
+        }
         .onKeyPress(.escape) {
             hideWindow()
             return .handled
@@ -311,6 +452,27 @@ struct ContentView: View {
         }
 
         windowManager.activateWindow(window)
+        hideWindow()
+    }
+
+    private func bringAllWindowsToFront() {
+        let windowsToActivate = allFilteredItems.map(\.window)
+        guard !windowsToActivate.isEmpty else { return }
+
+        // Save search to history if not empty
+        if !searchQuery.isEmpty {
+            searchHistory.addSearch(searchQuery)
+        }
+
+        let count = windowsToActivate.count
+        DispatchQueue.main.async {
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: "Bringing \(count) window\(count == 1 ? "" : "s") to front",
+                .priority: NSAccessibilityPriorityLevel.high.rawValue
+            ])
+        }
+
+        windowManager.activateAllWindows(windowsToActivate)
         hideWindow()
     }
 }

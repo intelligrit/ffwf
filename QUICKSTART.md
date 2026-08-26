@@ -47,19 +47,18 @@ Just start typing! Examples:
 
 - **↑/↓ Arrow keys** - Move selection up/down
 - **Enter** - Switch to selected window
+- **Option+Enter (⌥⏎) / Cmd+Enter (⌘⏎)** - Bring all matching results to front
 - **Escape** - Close without switching
 
-## Customizing Your Hotkey
-
-Don't like Option+Shift+Space? Change it:
-
+## Settings & Customization
+ 
 1. **Right-click** the menu bar icon
 2. Select **Settings...**
-3. Click the hotkey field
-4. Press your desired key combination (e.g., ⌘⇧F)
-5. Close the settings window
-
-Your new hotkey works immediately!
+3. Configure your preferences:
+   - **Global Hotkey**: Press your desired key combination (e.g., ⌘⇧F)
+   - **Search Sources**: Toggle Slack channels/DMs, Messages chats, Chrome tabs, and Terminal tabs on or off
+   - **Startup**: Toggle Launch at Login
+4. Close the settings window — changes take effect immediately!
 
 ## Tips
 
@@ -92,6 +91,7 @@ make uninstall
 | Type to search | Filter windows |
 | ↑ / ↓ | Navigate results |
 | Enter | Switch to window |
+| Option+Enter (⌥⏎) / ⌘⏎ | Bring all matching windows to front |
 | Escape | Close finder |
 | Right-click icon | Open menu |
 | ⌘, (in menu) | Open Settings |

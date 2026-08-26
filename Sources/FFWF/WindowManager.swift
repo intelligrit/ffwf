@@ -62,6 +62,15 @@ class WindowManager: ObservableObject {
         ) { [weak self] _ in
             self?.refreshWindows()
         }
+
+        // Refresh when search settings change
+        NotificationCenter.default.addObserver(
+            forName: .searchSettingsChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshWindows()
+        }
     }
 
     func refreshWindows() {
@@ -87,11 +96,16 @@ class WindowManager: ObservableObject {
                 app.activationPolicy == .regular || app.activationPolicy == .accessory
             }
 
+            let includeTerminal = SearchSettings.shared.includeTerminalTabs
+            let includeChrome = SearchSettings.shared.includeChromeTabs
+            let includeSlack = SearchSettings.shared.includeSlack
+            let includeMessages = SearchSettings.shared.includeMessages
+
             print("  Found \(runningApps.count) running apps to enumerate")
-            let terminalApp = runningApps.first { $0.bundleIdentifier == Self.terminalBundleID }
-            let chromeApp = runningApps.first { $0.bundleIdentifier == Self.chromeBundleID }
-            let slackApp = runningApps.first { $0.bundleIdentifier == Self.slackBundleID }
-            let messagesApp = runningApps.first { $0.bundleIdentifier == Self.messagesBundleID }
+            let terminalApp = includeTerminal ? runningApps.first { $0.bundleIdentifier == Self.terminalBundleID } : nil
+            let chromeApp = includeChrome ? runningApps.first { $0.bundleIdentifier == Self.chromeBundleID } : nil
+            let slackApp = includeSlack ? runningApps.first { $0.bundleIdentifier == Self.slackBundleID } : nil
+            let messagesApp = includeMessages ? runningApps.first { $0.bundleIdentifier == Self.messagesBundleID } : nil
 
             // Process apps in parallel for speed
             let queue = DispatchQueue(label: "window-enumeration", attributes: .concurrent)
@@ -135,13 +149,13 @@ class WindowManager: ObservableObject {
 
                         // Skip windows without titles and app name
                         guard !title.isEmpty || !appName.isEmpty else { continue }
-                        if isTerminal, self.shouldHideTerminalWindow(axWindow: axWindow, windowTitle: title) {
+                        if isTerminal, includeTerminal, self.shouldHideTerminalWindow(axWindow: axWindow, windowTitle: title) {
                             continue
                         }
-                        if isChrome, self.shouldHideChromeWindow(axWindow: axWindow, windowTitle: title) {
+                        if isChrome, includeChrome, self.shouldHideChromeWindow(axWindow: axWindow, windowTitle: title) {
                             continue
                         }
-                        if isSlack, self.shouldHideSlackWindow(windowTitle: title) {
+                        if isSlack, includeSlack, self.shouldHideSlackWindow(windowTitle: title) {
                             continue
                         }
 
@@ -185,17 +199,33 @@ class WindowManager: ObservableObject {
                 }
             }
 
-            loadCachedItems({ self.terminalTabs(for: terminalApp) }) { terminalTabItems = $0 }
-            loadCachedItems({ self.chromeTabs(for: chromeApp) }) { chromeTabItems = $0 }
-            loadCachedItems({ self.slackItems(for: slackApp) }) { slackWindowItems = $0 }
-            loadCachedItems({ self.messagesChats(for: messagesApp) }) { messagesChatItems = $0 }
+            if includeTerminal {
+                loadCachedItems({ self.terminalTabs(for: terminalApp) }) { terminalTabItems = $0 }
+            }
+            if includeChrome {
+                loadCachedItems({ self.chromeTabs(for: chromeApp) }) { chromeTabItems = $0 }
+            }
+            if includeSlack {
+                loadCachedItems({ self.slackItems(for: slackApp) }) { slackWindowItems = $0 }
+            }
+            if includeMessages {
+                loadCachedItems({ self.messagesChats(for: messagesApp) }) { messagesChatItems = $0 }
+            }
 
             cachedItemGroup.wait()
 
-            newWindows.append(contentsOf: terminalTabItems)
-            newWindows.append(contentsOf: chromeTabItems)
-            newWindows.append(contentsOf: slackWindowItems)
-            newWindows.append(contentsOf: messagesChatItems)
+            if includeTerminal {
+                newWindows.append(contentsOf: terminalTabItems)
+            }
+            if includeChrome {
+                newWindows.append(contentsOf: chromeTabItems)
+            }
+            if includeSlack {
+                newWindows.append(contentsOf: slackWindowItems)
+            }
+            if includeMessages {
+                newWindows.append(contentsOf: messagesChatItems)
+            }
 
             // Reassign IDs after all windows collected
             for (index, window) in newWindows.enumerated() {
@@ -223,6 +253,27 @@ class WindowManager: ObservableObject {
                 self.refreshLock.lock()
                 self.isRefreshing = false
                 self.refreshLock.unlock()
+            }
+        }
+    }
+
+    func activateAllWindows(_ windows: [WindowInfo]) {
+        guard !windows.isEmpty else { return }
+
+        var uniqueWindows: [WindowInfo] = []
+        var seenIDs = Set<Int>()
+        for window in windows {
+            if seenIDs.insert(window.id).inserted {
+                uniqueWindows.append(window)
+            }
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            // Activate in reverse order so the top-ranked result ends up frontmost and focused
+            for window in uniqueWindows.reversed() {
+                self.activateWindow(window)
+                usleep(25_000)
             }
         }
     }
@@ -270,6 +321,7 @@ class WindowManager: ObservableObject {
                 if AXUIElementCopyAttributeValue(axWindow, kAXTitleAttribute as CFString, &titleRef) == .success,
                    let title = titleRef as? String,
                    title == window.title {
+                    AXUIElementSetAttributeValue(axWindow, kAXMinimizedAttribute as CFString, false as CFTypeRef)
                     AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, true as CFTypeRef)
                     AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
                     return
@@ -278,6 +330,7 @@ class WindowManager: ObservableObject {
 
             // If we didn't find exact match, just raise the first window
             if let firstWindow = windows.first {
+                AXUIElementSetAttributeValue(firstWindow, kAXMinimizedAttribute as CFString, false as CFTypeRef)
                 AXUIElementSetAttributeValue(firstWindow, kAXMainAttribute as CFString, true as CFTypeRef)
                 AXUIElementPerformAction(firstWindow, kAXRaiseAction as CFString)
             }
@@ -751,7 +804,9 @@ class WindowManager: ObservableObject {
             return
         }
 
-        NSWorkspace.shared.open(url)
+        DispatchQueue.main.async {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func matchingTerminalWindow(in windows: [AXUIElement], windowTitle: String, tabTitle: String, tabIndex: Int) -> AXUIElement? {

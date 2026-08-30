@@ -20,10 +20,15 @@ extension Array {
 
 struct FuzzyMatcher {
 
-    /// Filter and sort windows by fuzzy match score
-    static func filterWindows(_ windows: [WindowInfo], query: String) -> [ScoredWindow] {
+    /// Filter and sort windows by fuzzy match score. Equal scores are broken by
+    /// most recent activation, then by enumeration order so results are deterministic.
+    static func filterWindows(
+        _ windows: [WindowInfo],
+        query: String,
+        recency: [String: TimeInterval] = [:]
+    ) -> [ScoredWindow] {
         guard !query.isEmpty else {
-            return windows.map { ScoredWindow(window: $0, score: 0) }
+            return sortByRecency(windows.map { ScoredWindow(window: $0, score: 0) }, recency: recency)
         }
 
         // Use concurrent processing for large window lists
@@ -40,7 +45,19 @@ struct FuzzyMatcher {
             }
         }
 
-        return matches.sorted { $0.score > $1.score }
+        return sortByRecency(matches, recency: recency)
+    }
+
+    private static func sortByRecency(_ items: [ScoredWindow], recency: [String: TimeInterval]) -> [ScoredWindow] {
+        // Look up each item's recency once rather than inside the comparator.
+        let keyed = items.map { item in
+            (item: item, lastUsed: recency[item.window.recencyKey] ?? 0)
+        }
+        return keyed.sorted { lhs, rhs in
+            if lhs.item.score != rhs.item.score { return lhs.item.score > rhs.item.score }
+            if lhs.lastUsed != rhs.lastUsed { return lhs.lastUsed > rhs.lastUsed }
+            return lhs.item.window.id < rhs.item.window.id
+        }.map(\.item)
     }
 
     /// Fast matching using pre-lowercased text

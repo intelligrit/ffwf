@@ -5,6 +5,7 @@ struct ContentView: View {
 
     @ObservedObject private var windowManager = WindowManager.shared
     @ObservedObject private var searchHistory = SearchHistory.shared
+    @ObservedObject private var windowRecency = WindowRecency.shared
     @ObservedObject private var searchSettings = SearchSettings.shared
     @State private var searchQuery = ""
     @State private var selectedIndex = 0
@@ -53,7 +54,7 @@ struct ContentView: View {
     }
 
     private var allFilteredItems: [ScoredWindow] {
-        FuzzyMatcher.filterWindows(windowManager.windows, query: searchQuery)
+        FuzzyMatcher.filterWindows(windowManager.windows, query: searchQuery, recency: windowRecency.lastActivation)
     }
 
     private var filteredItems: [ScoredWindow] {

@@ -77,6 +77,28 @@ struct WindowInfo: Identifiable, Hashable {
         lhs.detailText == rhs.detailText
     }
 
+    /// Stable identity across refreshes (ids are reassigned every refresh), used for recency tracking.
+    var recencyKey: String {
+        let kindPart: String
+        switch kind {
+        case .window:
+            kindPart = "window"
+        case let .terminalTab(windowTitle, tabTitle, _):
+            kindPart = "terminalTab|\(windowTitle)|\(tabTitle)"
+        case let .chromeTab(windowTitle, tabTitle, _):
+            kindPart = "chromeTab|\(windowTitle)|\(tabTitle)"
+        case let .slackWorkspace(name):
+            kindPart = "slackWorkspace|\(name)"
+        case let .slackChannel(workspace, name):
+            kindPart = "slackChannel|\(workspace)|\(name)"
+        case let .slackDM(workspace, name):
+            kindPart = "slackDM|\(workspace)|\(name)"
+        case let .messagesChat(chatID, _, _):
+            kindPart = "messagesChat|\(chatID)"
+        }
+        return "\(ownerName)|\(kindPart)|\(title)"
+    }
+
     var displayName: String {
         if title.isEmpty {
             return ownerName

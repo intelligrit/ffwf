@@ -279,6 +279,8 @@ class WindowManager: ObservableObject {
     }
 
     func activateWindow(_ window: WindowInfo) {
+        WindowRecency.shared.recordActivation(window)
+
         if case let .terminalTab(windowTitle, tabTitle, tabIndex) = window.kind {
             activateTerminalTab(windowTitle: windowTitle, tabTitle: tabTitle, tabIndex: tabIndex, processID: window.processID)
             return
